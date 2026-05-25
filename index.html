@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rowing Predictor — On-Water Performance Model</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,400&family=Manrope:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0e1116;
+    --bg-elevated: #161a21;
+    --bg-input: #1c2129;
+    --border: #2a313d;
+    --border-soft: #21262f;
+    --text: #e8e6e1;
+    --text-dim: #8b8f97;
+    --text-faint: #5a5e66;
+    --accent: #c8a96a;
+    --accent-glow: rgba(200, 169, 106, 0.15);
+    --positive: #d4685c;
+    --negative: #7ba185;
+    --neutral: #8b8f97;
+    --serif: 'Fraunces', Georgia, serif;
+    --sans: 'Manrope', -apple-system, sans-serif;
+    --mono: 'JetBrains Mono', 'SF Mono', monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-weight: 400;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    line-height: 1.5;
+    min-height: 100vh;
+  }
+
+  /* Subtle grain texture in background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      radial-gradient(ellipse at top, rgba(200, 169, 106, 0.04), transparent 50%),
+      radial-gradient(ellipse at bottom, rgba(123, 161, 133, 0.03), transparent 50%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 60px 40px 80px;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* ====== HEADER ====== */
+  .header {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 32px;
+    margin-bottom: 48px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 40px;
+    animation: fadeUp 0.8s ease-out;
+  }
+  .header-main h1 {
+    font-family: var(--serif);
+    font-weight: 400;
+    font-size: clamp(36px, 5vw, 56px);
+    letter-spacing: -0.02em;
+    line-height: 1;
+    margin-bottom: 12px;
+  }
+  .header-main h1 em {
+    font-style: italic;
+    color: var(--accent);
+  }
+  .header-meta {
+    font-family: var(--mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    color: var(--text-faint);
+  }
+  .header-meta span { color: var(--accent); }
+  .header-tag {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+    text-align: right;
+    line-height: 1.8;
+    white-space: nowrap;
+  }
+  .header-tag b { color: var(--text-dim); font-weight: 500; }
+
+  /* ====== LAYOUT ====== */
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1.1fr;
+    gap: 48px;
+    align-items: start;
+  }
+  @media (max-width: 880px) {
+    .grid { grid-template-columns: 1fr; gap: 32px; }
+    .header { flex-direction: column; align-items: flex-start; gap: 16px; }
+    .header-tag { text-align: left; }
+    .container { padding: 40px 24px 60px; }
+  }
+
+  /* ====== FORM PANEL ====== */
+  .panel {
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 32px;
+    animation: fadeUp 0.8s ease-out 0.1s both;
+  }
+  .panel-heading {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 24px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .panel-heading::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  .section { margin-bottom: 28px; }
+  .section:last-child { margin-bottom: 0; }
+
+  .section-label {
+    font-family: var(--serif);
+    font-style: italic;
+    font-size: 14px;
+    color: var(--text-dim);
+    margin-bottom: 14px;
+    letter-spacing: 0.01em;
+  }
+
+  .field-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .field-row:last-child { margin-bottom: 0; }
+  .field-row.single { grid-template-columns: 1fr; }
+  .field-row.triple { grid-template-columns: 1fr 1fr 1fr; }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .field label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+  }
+  .field input,
+  .field select {
+    background: var(--bg-input);
+    border: 1px solid var(--border-soft);
+    color: var(--text);
+    padding: 11px 13px;
+    font-family: var(--mono);
+    font-size: 13px;
+    border-radius: 2px;
+    transition: border-color 0.15s ease, background 0.15s ease;
+    width: 100%;
+  }
+  .field input:focus,
+  .field select:focus {
+    outline: none;
+    border-color: var(--accent);
+    background: #1f242d;
+  }
+  .field input::placeholder { color: var(--text-faint); }
+  .field select { cursor: pointer; appearance: none; background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3e%3cpath fill='none' stroke='%238b8f97' stroke-width='1.5' d='M1 1l5 5 5-5'/%3e%3c/svg%3e"); background-repeat: no-repeat; background-position: right 10px center; padding-right: 28px; text-overflow: ellipsis; }
+  @media (max-width: 540px) {
+    .field-row.triple { grid-template-columns: 1fr; }
+    .field-row { grid-template-columns: 1fr; }
+  }
+
+  .btn {
+    width: 100%;
+    margin-top: 8px;
+    background: var(--accent);
+    color: var(--bg);
+    border: none;
+    padding: 14px 20px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    border-radius: 2px;
+    cursor: pointer;
+    transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  }
+  .btn:hover {
+    background: #d4b576;
+    transform: translateY(-1px);
+    box-shadow: 0 8px 24px var(--accent-glow);
+  }
+  .btn:active { transform: translateY(0); }
+
+  /* ====== RESULTS PANEL ====== */
+  .results {
+    animation: fadeUp 0.8s ease-out 0.2s both;
+  }
+  .results-empty {
+    background: var(--bg-elevated);
+    border: 1px dashed var(--border);
+    border-radius: 4px;
+    padding: 60px 32px;
+    text-align: center;
+    color: var(--text-faint);
+    font-family: var(--serif);
+    font-style: italic;
+    font-size: 15px;
+  }
+
+  .hero {
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 36px 32px;
+    position: relative;
+    overflow: hidden;
+  }
+  .hero::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  }
+  .hero-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+    margin-bottom: 8px;
+  }
+  .hero-time {
+    font-family: var(--serif);
+    font-size: clamp(56px, 9vw, 88px);
+    font-weight: 300;
+    letter-spacing: -0.03em;
+    line-height: 1;
+    color: var(--text);
+  }
+  .hero-time em {
+    font-style: italic;
+    color: var(--accent);
+  }
+  .hero-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-top: 20px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  .hero-meta-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .hero-meta-item .label {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+  }
+  .hero-meta-item .value {
+    font-family: var(--serif);
+    font-size: 22px;
+    color: var(--text);
+  }
+  .hero-meta-item .value.tier { color: var(--accent); font-style: italic; }
+
+  /* ====== BREAKDOWN TABLE ====== */
+  .breakdown {
+    margin-top: 24px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 28px 32px;
+  }
+  .breakdown-title {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 18px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .breakdown-title::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 16px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border-soft);
+    align-items: baseline;
+    font-size: 14px;
+  }
+  .row:last-of-type { border-bottom: none; }
+  .row .factor {
+    color: var(--text-dim);
+    font-family: var(--sans);
+  }
+  .row .factor small {
+    color: var(--text-faint);
+    font-size: 11px;
+    margin-left: 6px;
+    font-family: var(--mono);
+  }
+  .row .delta {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 500;
+    text-align: right;
+    min-width: 64px;
+  }
+  .delta.positive { color: var(--positive); }
+  .delta.negative { color: var(--negative); }
+  .delta.neutral { color: var(--text-faint); }
+
+  .row.total {
+    margin-top: 8px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+    border-bottom: none;
+  }
+  .row.total .factor {
+    color: var(--text);
+    font-family: var(--serif);
+    font-style: italic;
+    font-size: 15px;
+  }
+  .row.total .delta {
+    color: var(--text);
+    font-weight: 600;
+    font-size: 14px;
+  }
+
+  /* ====== FOOTER NOTE ====== */
+  .disclaimer {
+    margin-top: 48px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+    font-family: var(--serif);
+    font-style: italic;
+    font-size: 13px;
+    color: var(--text-faint);
+    line-height: 1.7;
+    max-width: 720px;
+  }
+
+  /* ====== ANIMATIONS ====== */
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(12px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+  }
+  .reveal { animation: fadeUp 0.5s ease-out; }
+
+  /* Number transition */
+  .hero-time, .row .delta, .hero-meta-item .value {
+    transition: color 0.3s ease;
+  }
+
+  /* Inline alert when input is malformed */
+  .alert {
+    margin-top: 10px;
+    padding: 10px 12px;
+    background: rgba(212, 104, 92, 0.08);
+    border-left: 2px solid var(--positive);
+    color: #e89992;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    display: none;
+  }
+  .alert.show { display: block; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header class="header">
+    <div class="header-main">
+      <h1>The Erg-to-Water <em>Translator.</em></h1>
+      <div class="header-meta">
+        Model v1.0 &nbsp;·&nbsp; <span>Heuristic Prediction</span> &nbsp;·&nbsp; 2k Distance
+      </div>
+    </div>
+    <div class="header-tag">
+      <b>Input</b> athlete &amp; erg<br>
+      <b>Output</b> on-water 2k estimate
+    </div>
+  </header>
+
+  <div class="grid">
+
+    <!-- LEFT: INPUT FORM -->
+    <form class="panel" id="predictor-form">
+      <div class="panel-heading">Inputs</div>
+
+      <div class="section">
+        <div class="section-label">The athlete</div>
+        <div class="field-row triple">
+          <div class="field">
+            <label for="sex">Sex</label>
+            <select id="sex">
+              <option value="M">Male</option>
+              <option value="F">Female</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="height">Height (cm)</label>
+            <input type="number" id="height" value="185" min="140" max="220" step="0.5">
+          </div>
+          <div class="field">
+            <label for="weight">Weight (kg)</label>
+            <input type="number" id="weight" value="85" min="40" max="150" step="0.5">
+          </div>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-label">The erg test</div>
+        <div class="field-row">
+          <div class="field">
+            <label for="split">500m split (m:ss.s)</label>
+            <input type="text" id="split" value="1:45.0" placeholder="1:45.0">
+          </div>
+          <div class="field">
+            <label for="rate">Stroke rate (spm)</label>
+            <input type="number" id="rate" value="32" min="16" max="50">
+          </div>
+        </div>
+        <div class="alert" id="split-alert">Split format invalid. Use minutes:seconds (e.g. 1:45.0)</div>
+      </div>
+
+      <div class="section">
+        <div class="section-label">The race context</div>
+        <div class="field-row single">
+          <div class="field">
+            <label for="boat">Boat class</label>
+            <select id="boat">
+              <option value="1x">1x · Single Scull</option>
+              <option value="2-">2- · Coxless Pair</option>
+              <option value="2x">2x · Double Scull</option>
+              <option value="4-">4- · Coxless Four</option>
+              <option value="4+">4+ · Coxed Four</option>
+              <option value="4x">4x · Quad Scull</option>
+              <option value="8+">8+ · Eight</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="experience">Experience</label>
+            <select id="experience">
+              <option>Novice</option>
+              <option selected>Intermediate</option>
+              <option>Advanced</option>
+              <option>Elite</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="water">Water conditions</label>
+            <select id="water">
+              <option selected>Flat</option>
+              <option>Choppy</option>
+              <option>Rough</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <button type="submit" class="btn">Run Prediction</button>
+    </form>
+
+    <!-- RIGHT: RESULTS -->
+    <div class="results" id="results">
+      <div class="results-empty" id="empty-state">
+        Enter your data and run the model.<br>
+        Your predicted on-water time will appear here.
+      </div>
+    </div>
+
+  </div>
+
+  <div class="disclaimer">
+    A heuristic estimate, not a guarantee. Real on-water times depend on technique, crew compatibility,
+    boat rigging, weather, and race-day execution &mdash; none of which the model sees. Use it to set
+    expectations, not to bet the rent.
+  </div>
+
+</div>
+
+<script>
+// ============================================================================
+// PREDICTION LOGIC (mirrors the Python version exactly)
+// ============================================================================
+const BOAT_ADJUSTMENTS = {
+  '1x': 20, '2-': 12, '2x': 5, '4-': 0, '4+': 3, '4x': -8, '8+': -15
+};
+const EXPERIENCE_ADJUSTMENTS = {
+  'Novice': 25, 'Intermediate': 10, 'Advanced': 3, 'Elite': 0
+};
+const WATER_ADJUSTMENTS = { 'Flat': 0, 'Choppy': 8, 'Rough': 18 };
+const REFERENCE = {
+  'M': { height: 185, weight: 80 },
+  'F': { height: 172, weight: 65 }
+};
+
+function parseSplit(str) {
+  const parts = str.trim().split(':');
+  if (parts.length !== 2) throw new Error('bad split');
+  const minutes = parseInt(parts[0], 10);
+  const seconds = parseFloat(parts[1]);
+  if (isNaN(minutes) || isNaN(seconds)) throw new Error('bad split');
+  return minutes * 60 + seconds;
+}
+
+function formatSplit(totalSeconds) {
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds - minutes * 60;
+  return `${minutes}:${seconds.toFixed(1).padStart(4, '0')}`;
+}
+
+function calcWeightAdj(weight, sex) {
+  return (weight - REFERENCE[sex].weight) * 0.15;
+}
+function calcHeightAdj(height, sex) {
+  return (REFERENCE[sex].height - height) * 0.10;
+}
+function calcRateAdj(rate) {
+  if (rate > 36) return (rate - 36) * 0.5;
+  if (rate < 28) return (28 - rate) * 0.5;
+  return 0;
+}
+function determineTier(predicted2k, sex) {
+  const thresholds = sex === 'M'
+    ? [[400, 'Elite'], [420, 'National'], [450, 'Regional'], [480, 'Club']]
+    : [[440, 'Elite'], [460, 'National'], [490, 'Regional'], [520, 'Club']];
+  for (const [t, tier] of thresholds) if (predicted2k < t) return tier;
+  return 'Developing';
+}
+
+function predict(input) {
+  const erg2k = input.splitSeconds * 4;
+  const w = calcWeightAdj(input.weight, input.sex);
+  const h = calcHeightAdj(input.height, input.sex);
+  const r = calcRateAdj(input.rate);
+  const b = BOAT_ADJUSTMENTS[input.boat];
+  const e = EXPERIENCE_ADJUSTMENTS[input.experience];
+  const wat = WATER_ADJUSTMENTS[input.water];
+  const total = w + h + r + b + e + wat;
+  const predicted2k = erg2k + total;
+  return {
+    erg2k,
+    weight: w, height: h, rate: r, boat: b, experience: e, water: wat,
+    total,
+    predicted2k,
+    predicted500: predicted2k / 4,
+    tier: determineTier(predicted2k, input.sex)
+  };
+}
+
+// ============================================================================
+// UI WIRING
+// ============================================================================
+const form = document.getElementById('predictor-form');
+const results = document.getElementById('results');
+const splitAlert = document.getElementById('split-alert');
+
+function deltaClass(value) {
+  if (value > 0.05) return 'positive';
+  if (value < -0.05) return 'negative';
+  return 'neutral';
+}
+function deltaText(value) {
+  const sign = value > 0 ? '+' : '';
+  return `${sign}${value.toFixed(1)}s`;
+}
+
+function renderResults(input, p) {
+  results.innerHTML = `
+    <div class="hero reveal">
+      <div class="hero-label">Predicted on-water 2,000m</div>
+      <div class="hero-time"><em>${formatSplit(p.predicted2k)}</em></div>
+      <div class="hero-meta">
+        <div class="hero-meta-item">
+          <span class="label">500m split</span>
+          <span class="value">${formatSplit(p.predicted500)}</span>
+        </div>
+        <div class="hero-meta-item">
+          <span class="label">Erg baseline</span>
+          <span class="value">${formatSplit(p.erg2k)}</span>
+        </div>
+        <div class="hero-meta-item" style="text-align:right">
+          <span class="label">Tier</span>
+          <span class="value tier">${p.tier}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="breakdown reveal">
+      <div class="breakdown-title">Adjustment Breakdown</div>
+      <div class="row">
+        <div class="factor">Body weight <small>${input.weight} kg</small></div>
+        <div class="delta ${deltaClass(p.weight)}">${deltaText(p.weight)}</div>
+      </div>
+      <div class="row">
+        <div class="factor">Height <small>${input.height} cm</small></div>
+        <div class="delta ${deltaClass(p.height)}">${deltaText(p.height)}</div>
+      </div>
+      <div class="row">
+        <div class="factor">Stroke rate <small>${input.rate} spm</small></div>
+        <div class="delta ${deltaClass(p.rate)}">${deltaText(p.rate)}</div>
+      </div>
+      <div class="row">
+        <div class="factor">Boat class <small>${input.boat}</small></div>
+        <div class="delta ${deltaClass(p.boat)}">${deltaText(p.boat)}</div>
+      </div>
+      <div class="row">
+        <div class="factor">Experience <small>${input.experience}</small></div>
+        <div class="delta ${deltaClass(p.experience)}">${deltaText(p.experience)}</div>
+      </div>
+      <div class="row">
+        <div class="factor">Water <small>${input.water}</small></div>
+        <div class="delta ${deltaClass(p.water)}">${deltaText(p.water)}</div>
+      </div>
+      <div class="row total">
+        <div class="factor">Net adjustment vs erg</div>
+        <div class="delta">${deltaText(p.total)}</div>
+      </div>
+    </div>
+  `;
+}
+
+form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  splitAlert.classList.remove('show');
+
+  let splitSeconds;
+  try {
+    splitSeconds = parseSplit(document.getElementById('split').value);
+  } catch {
+    splitAlert.classList.add('show');
+    return;
+  }
+
+  const input = {
+    sex: document.getElementById('sex').value,
+    height: parseFloat(document.getElementById('height').value),
+    weight: parseFloat(document.getElementById('weight').value),
+    splitSeconds,
+    rate: parseInt(document.getElementById('rate').value, 10),
+    boat: document.getElementById('boat').value,
+    experience: document.getElementById('experience').value,
+    water: document.getElementById('water').value
+  };
+
+  const p = predict(input);
+  renderResults(input, p);
+});
+
+// Run once on load so the page isn't empty
+form.dispatchEvent(new Event('submit'));
+</script>
+</body>
+</html>
